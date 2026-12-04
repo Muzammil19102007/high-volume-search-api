@@ -110,6 +110,12 @@ class Tour(Base):
             "search_vector",
             postgresql_using="gin",
         ),
+        Index(
+            "ix_tours_active_search_vector",
+            "search_vector",
+            postgresql_using="gin",
+            postgresql_where=text("is_active IS TRUE"),
+        ),
         Index("ix_tours_price_id", "price", "id"),
         Index("ix_tours_start_date_id", "start_date", "id"),
         Index("ix_tours_rating_id", "rating", "id"),

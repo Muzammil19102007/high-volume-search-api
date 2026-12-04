@@ -10,17 +10,24 @@ def build_search_statement(filters: SearchFilters | None = None, after=None):
     filters = filters or SearchFilters()
     query = func.websearch_to_tsquery(literal_column("'english'::regconfig"), bindparam('search_text', type_=String()))
     rank = func.ts_rank_cd(Tour.search_vector, query).label('relevance')
-    statement = (select(Tour.id, Tour.tour_reference, Tour.title, Tour.category,
-                   Tour.destination_id, Destination.name.label('destination_name'),
-                   Destination.country, Tour.price, Tour.currency, Tour.duration_days,
-                   Tour.start_date, Tour.end_date, Tour.available_seats, Tour.rating, rank)
-            .join(Destination, Tour.destination_id == Destination.id)
-            .where(Tour.is_active.is_(True), func.numnode(query) > 0,
-                   func.querytree(query) != 'T', Tour.search_vector.bool_op('@@')(query))
-            )
-    for column, value in ((Destination.name, filters.destination), (Destination.country, filters.country), (Tour.category, filters.category)):
+    # Filter and rank narrow candidate rows before fetching page details.
+    statement = select(Tour.id.label('tour_id'), rank).where(
+        Tour.is_active.is_(True), func.numnode(query) > 0,
+        func.querytree(query) != 'T', Tour.search_vector.bool_op('@@')(query))
+    destinations = select(Destination.id)
+    for column, value in ((Destination.name, filters.destination), (Destination.country, filters.country)):
         if value is not None:
-            statement = statement.where(func.lower(column) == func.lower(value))
+            destinations = destinations.where(func.lower(column) == func.lower(value))
+    if filters.destination is not None or filters.country is not None:
+        # Keep destination matching separate from the full-text index scan.
+        matching_destinations = destinations.cte('matching_destinations').prefix_with('MATERIALIZED')
+        destination_match = (select(literal_column('1'))
+                             .select_from(matching_destinations)
+                             .where(matching_destinations.c.id == Tour.destination_id)
+                             .correlate(Tour).offset(0).exists())
+        statement = statement.where(destination_match)
+    if filters.category is not None:
+        statement = statement.where(func.lower(Tour.category) == func.lower(filters.category))
     for column, value, lower in ((Tour.price, filters.min_price, True), (Tour.price, filters.max_price, False), (Tour.duration_days, filters.min_duration, True), (Tour.duration_days, filters.max_duration, False), (Tour.start_date, filters.start_date_from, True), (Tour.start_date, filters.start_date_to, False), (Tour.rating, filters.min_rating, True), (Tour.available_seats, filters.min_available_seats, True)):
         if value is not None:
             statement = statement.where(column >= value if lower else column <= value)
@@ -36,7 +43,19 @@ def build_search_statement(filters: SearchFilters | None = None, after=None):
             value = cast(value, REAL)
         statement = statement.where(or_(column < value if descending else column > value,
                                         and_(column == value, Tour.id > ident)))
-    return statement.order_by(column.desc() if descending else column.asc(), Tour.id.asc()).limit(bindparam("result_limit", type_=Integer()))
+    page = (statement.add_columns(column.label('sort_key'))
+            .order_by(column.desc() if descending else column.asc(), Tour.id.asc())
+            .limit(bindparam("result_limit", type_=Integer()))
+            .cte('search_page').prefix_with('MATERIALIZED'))
+    return (select(Tour.id, Tour.tour_reference, Tour.title, Tour.category,
+                   Tour.destination_id, Destination.name.label('destination_name'),
+                   Destination.country, Tour.price, Tour.currency, Tour.duration_days,
+                   Tour.start_date, Tour.end_date, Tour.available_seats, Tour.rating,
+                   page.c.relevance)
+            .select_from(page).join(Tour, Tour.id == page.c.tour_id)
+            .join(Destination, Tour.destination_id == Destination.id)
+            .order_by(page.c.sort_key.desc() if descending else page.c.sort_key.asc(), Tour.id.asc()))
+
 
 
 def search_tours(db: Session, query: str, limit: int, filters: SearchFilters | None = None, *, after=None, lookahead=False) -> list[TourSearchItem]:
