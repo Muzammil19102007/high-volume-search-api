@@ -62,3 +62,5 @@ class SearchResponse(BaseModel):
     limit: int
     returned_count: int
     results: list[TourSearchItem]
+    has_more: bool = False
+    next_cursor: str | None = None

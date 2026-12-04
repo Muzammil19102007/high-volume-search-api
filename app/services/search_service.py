@@ -1,11 +1,12 @@
 """Read-only, parameterized PostgreSQL full-text search."""
-from sqlalchemy import bindparam, func, literal_column, select, String, Integer
+from sqlalchemy import bindparam, func, literal_column, select, String, Integer, or_, and_, cast
 from sqlalchemy.orm import Session
+from sqlalchemy.dialects.postgresql import REAL
 from app.models import Tour, Destination
 from app.schemas.search import TourSearchItem, SearchFilters
 
 
-def build_search_statement(filters: SearchFilters | None = None):
+def build_search_statement(filters: SearchFilters | None = None, after=None):
     filters = filters or SearchFilters()
     query = func.websearch_to_tsquery(literal_column("'english'::regconfig"), bindparam('search_text', type_=String()))
     rank = func.ts_rank_cd(Tour.search_vector, query).label('relevance')
@@ -23,12 +24,23 @@ def build_search_statement(filters: SearchFilters | None = None):
     for column, value, lower in ((Tour.price, filters.min_price, True), (Tour.price, filters.max_price, False), (Tour.duration_days, filters.min_duration, True), (Tour.duration_days, filters.max_duration, False), (Tour.start_date, filters.start_date_from, True), (Tour.start_date, filters.start_date_to, False), (Tour.rating, filters.min_rating, True), (Tour.available_seats, filters.min_available_seats, True)):
         if value is not None:
             statement = statement.where(column >= value if lower else column <= value)
-    ordering = {"relevance": rank.desc(), "price_asc": Tour.price.asc(), "price_desc": Tour.price.desc(), "rating_desc": Tour.rating.desc(), "duration_asc": Tour.duration_days.asc(), "duration_desc": Tour.duration_days.desc(), "start_date_asc": Tour.start_date.asc(), "start_date_desc": Tour.start_date.desc()}
-    return statement.order_by(ordering[filters.sort], Tour.id.asc()).limit(bindparam("result_limit", type_=Integer()))
+    column = {"relevance": rank, "price_asc": Tour.price, "price_desc": Tour.price,
+              "rating_desc": Tour.rating, "duration_asc": Tour.duration_days,
+              "duration_desc": Tour.duration_days, "start_date_asc": Tour.start_date,
+              "start_date_desc": Tour.start_date}[filters.sort]
+    descending = filters.sort == 'relevance' or filters.sort.endswith('_desc')
+    if after is not None:
+        value, ident = after
+        # PostgreSQL rank is float4; compare at the same precision as the sort key.
+        if filters.sort == 'relevance':
+            value = cast(value, REAL)
+        statement = statement.where(or_(column < value if descending else column > value,
+                                        and_(column == value, Tour.id > ident)))
+    return statement.order_by(column.desc() if descending else column.asc(), Tour.id.asc()).limit(bindparam("result_limit", type_=Integer()))
 
 
-def search_tours(db: Session, query: str, limit: int, filters: SearchFilters | None = None) -> list[TourSearchItem]:
+def search_tours(db: Session, query: str, limit: int, filters: SearchFilters | None = None, *, after=None, lookahead=False) -> list[TourSearchItem]:
     if not 1 <= limit <= 100 or not query.strip() or len(query) > 200 or '\x00' in query:
         raise ValueError('Invalid search parameters')
-    rows = db.execute(build_search_statement(filters), {'search_text': query, 'result_limit': limit}).mappings()
+    rows = db.execute(build_search_statement(filters, after), {'search_text': query, 'result_limit': limit + int(lookahead)}).mappings()
     return [TourSearchItem.model_validate(dict(row)) for row in rows]

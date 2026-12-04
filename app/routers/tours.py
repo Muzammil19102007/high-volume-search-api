@@ -6,6 +6,8 @@ from pydantic import ValidationError
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 from app.database import get_db
+from app.config import Settings, get_settings
+from app.utils.cursor import encode_cursor, decode_cursor
 from app.schemas.error import error_responses
 from app.schemas.search import SearchResponse, SearchFilters, SortOrder
 from app.services.search_service import search_tours
@@ -51,14 +53,20 @@ def parse_filters(
             dependencies=[Depends(require_any_role)],
             responses=error_responses(401, 403, 422, 500),
             summary='Search active group tours',
-            description='English full-text search over title, category and description. Supports quoted phrases and OR. Empty parsed queries and queries without an indexable positive term return no results. Supports exact case-insensitive destination, country and category filters, inclusive numeric and departure-date ranges, and eight sorting options. Ties use ascending tour ID. Cursor pagination will be added separately.')
+            description='English full-text search over title, category and description. Supports quoted phrases and OR. Empty parsed queries and queries without an indexable positive term return no results. Supports exact case-insensitive destination, country and category filters, inclusive numeric and departure-date ranges, and eight sorting options. Ties use ascending tour ID. Pass next_cursor as cursor with the same search and filters. Stable traversal assumes unchanged matching data and sort keys.')
 def search(response: Response, db: Annotated[Session, Depends(get_db)],
            q: Annotated[str, Query(min_length=1, max_length=200, description='Search terms', examples=['beach Goa'])],
            filters: Annotated[SearchFilters, Depends(parse_filters)],
-           limit: Annotated[int, Query(ge=1, le=100)] = 20) -> SearchResponse:
+           settings: Annotated[Settings, Depends(get_settings)],
+           limit: Annotated[int, Query(ge=1, le=100)] = 20,
+           cursor: Annotated[str | None, Query(max_length=1024, description="Continuation token from the previous page")] = None) -> SearchResponse:
     query = q.strip()
     if not query or '\x00' in query:
         raise InvalidSearchQuery()
-    results = search_tours(db, query, limit, filters)
+    after = decode_cursor(settings, query, filters, cursor) if cursor is not None else None
+    rows = search_tours(db, query, limit, filters, after=after, lookahead=True)
+    has_more = len(rows) > limit
+    results = rows[:limit]
+    next_cursor = encode_cursor(settings, query, filters, results[-1]) if has_more else None
     response.headers['Cache-Control'] = 'no-store'
-    return SearchResponse(query=query, limit=limit, returned_count=len(results), results=results)
+    return SearchResponse(query=query, limit=limit, returned_count=len(results), results=results, has_more=has_more, next_cursor=next_cursor)
