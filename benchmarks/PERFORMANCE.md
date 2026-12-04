@@ -58,3 +58,39 @@ The common-keyword search remains above the target because relevance ranking pro
 ## 7. Conclusion
 
 The search API successfully handles 120,000 travel records with indexed search, advanced filtering, sorting and cursor pagination. All recorded HTTP benchmark requests completed without failures. Thirteen of fourteen database benchmark scenarios consistently achieved the required execution time of under 100 ms. Further optimization is required for broad relevance-ranked searches.
+
+
+## Day 9 – Performance Retesting
+
+Additional performance testing was conducted against 120,000 tour records.
+
+| Scenario | First run average | Second run average |
+|---|---:|---:|
+| Common search | 188.537 ms | 129.442 ms |
+| Combined filters | 91.606 ms | 14.596 ms |
+| Maximum page size | 99.386 ms | 102.766 ms |
+
+### Optimization Experiments
+
+- JIT compilation enabled and disabled.
+- Serial and parallel query execution.
+- Compact temporary search table.
+- Materialized and non-materialized CTEs.
+
+None of these experiments consistently achieved the sub-100 ms target across all tested scenarios. Therefore, the existing implementation was retained.
+
+### Verification
+
+- All 376 automated tests passed.
+- Cursor traversal returned 1,000 unique tours across 50 pages.
+- Temporary database permissions were revoked.
+- Original benchmark evidence was preserved.
+
+### Benchmark Evidence
+
+- `day9_db_first_run.json`
+- `day9_db_second_run.json`
+
+### Remaining Limitation
+
+Broad keyword searches and maximum-page-size searches may exceed 100 ms. Further optimization is required to consistently satisfy the performance target.
