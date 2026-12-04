@@ -1,7 +1,42 @@
 """Public search response; monetary values retain decimal precision."""
 from datetime import date
 from decimal import Decimal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import Literal
+
+SortOrder = Literal["relevance", "price_asc", "price_desc", "rating_desc", "duration_asc", "duration_desc", "start_date_asc", "start_date_desc"]
+
+
+class SearchFilters(BaseModel):
+    destination: str | None = Field(None, max_length=120)
+    country: str | None = Field(None, max_length=80)
+    category: str | None = Field(None, max_length=50)
+    min_price: Decimal | None = Field(None, ge=0, max_digits=10, decimal_places=2, allow_inf_nan=False)
+    max_price: Decimal | None = Field(None, ge=0, max_digits=10, decimal_places=2, allow_inf_nan=False)
+    min_duration: int | None = Field(None, ge=1, le=2147483647)
+    max_duration: int | None = Field(None, ge=1, le=2147483647)
+    start_date_from: date | None = None
+    start_date_to: date | None = None
+    min_rating: Decimal | None = Field(None, ge=0, le=5, decimal_places=1, allow_inf_nan=False)
+    min_available_seats: int | None = Field(None, ge=0, le=2147483647)
+    sort: SortOrder = "relevance"
+
+    @field_validator("destination", "country", "category")
+    @classmethod
+    def clean_text(cls, value):
+        if value is not None:
+            value = value.strip()
+            if not value or "\x00" in value:
+                raise ValueError("Filter must contain non-whitespace text and no null characters")
+        return value
+
+    @model_validator(mode="after")
+    def check_ranges(self):
+        for low, high in ((self.min_price, self.max_price), (self.min_duration, self.max_duration), (self.start_date_from, self.start_date_to)):
+            if low is not None and high is not None and low > high:
+                raise ValueError("Minimum must not exceed maximum")
+        return self
+
 
 
 class TourSearchItem(BaseModel):

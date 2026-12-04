@@ -1,0 +1,38 @@
+BEGIN
+                                                                                   QUERY PLAN                                                                                   
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=490.42..490.43 rows=1 width=145) (actual time=44.006..44.012 rows=20.00 loops=1)
+   Buffers: shared hit=3689
+   ->  Sort  (cost=490.42..490.43 rows=1 width=145) (actual time=44.005..44.008 rows=20.00 loops=1)
+         Sort Key: t.price, t.id
+         Sort Method: top-N heapsort  Memory: 33kB
+         Buffers: shared hit=3689
+         ->  Nested Loop  (cost=482.13..490.41 rows=1 width=145) (actual time=28.620..43.595 rows=482.00 loops=1)
+               Buffers: shared hit=3683
+               ->  Seq Scan on destinations d  (cost=0.00..4.25 rows=1 width=25) (actual time=0.025..0.157 rows=20.00 loops=1)
+                     Filter: (lower((country)::text) = 'india'::text)
+                     Rows Removed by Filter: 130
+                     Buffers: shared hit=2
+               ->  Bitmap Heap Scan on tours t  (cost=482.13..486.15 rows=1 width=931) (actual time=1.789..2.052 rows=24.10 loops=20)
+                     Recheck Cond: ((destination_id = d.id) AND (search_vector @@ '''beach'' & ''goa'''::tsquery))
+                     Filter: ((is_active IS TRUE) AND (price >= '5000'::numeric) AND (price <= '50000'::numeric) AND (rating >= '3'::numeric))
+                     Rows Removed by Filter: 30
+                     Heap Blocks: exact=1065
+                     Buffers: shared hit=3681
+                     ->  BitmapAnd  (cost=482.13..482.13 rows=1 width=0) (actual time=1.747..1.747 rows=0.00 loops=20)
+                           Buffers: shared hit=2616
+                           ->  Bitmap Index Scan on ix_tours_destination_id_start_date_id  (cost=0.00..30.42 rows=800 width=0) (actual time=0.360..0.360 rows=1553.60 loops=20)
+                                 Index Cond: (destination_id = d.id)
+                                 Index Searches: 20
+                                 Buffers: shared hit=236
+                           ->  Bitmap Index Scan on ix_tours_search_vector  (cost=0.00..451.44 rows=190 width=0) (actual time=1.306..1.306 rows=1076.00 loops=20)
+                                 Index Cond: (search_vector @@ '''beach'' & ''goa'''::tsquery)
+                                 Index Searches: 20
+                                 Buffers: shared hit=2380
+ Planning:
+   Buffers: shared hit=447 read=3
+ Planning Time: 8.671 ms
+ Execution Time: 44.118 ms
+(32 rows)
+
+ROLLBACK

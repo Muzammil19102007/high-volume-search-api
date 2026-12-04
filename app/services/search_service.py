@@ -2,25 +2,33 @@
 from sqlalchemy import bindparam, func, literal_column, select, String, Integer
 from sqlalchemy.orm import Session
 from app.models import Tour, Destination
-from app.schemas.search import TourSearchItem
+from app.schemas.search import TourSearchItem, SearchFilters
 
 
-def build_search_statement():
+def build_search_statement(filters: SearchFilters | None = None):
+    filters = filters or SearchFilters()
     query = func.websearch_to_tsquery(literal_column("'english'::regconfig"), bindparam('search_text', type_=String()))
     rank = func.ts_rank_cd(Tour.search_vector, query).label('relevance')
-    return (select(Tour.id, Tour.tour_reference, Tour.title, Tour.category,
+    statement = (select(Tour.id, Tour.tour_reference, Tour.title, Tour.category,
                    Tour.destination_id, Destination.name.label('destination_name'),
                    Destination.country, Tour.price, Tour.currency, Tour.duration_days,
                    Tour.start_date, Tour.end_date, Tour.available_seats, Tour.rating, rank)
             .join(Destination, Tour.destination_id == Destination.id)
             .where(Tour.is_active.is_(True), func.numnode(query) > 0,
                    func.querytree(query) != 'T', Tour.search_vector.bool_op('@@')(query))
-            .order_by(rank.desc(), Tour.id.asc())
-            .limit(bindparam('result_limit', type_=Integer())))
+            )
+    for column, value in ((Destination.name, filters.destination), (Destination.country, filters.country), (Tour.category, filters.category)):
+        if value is not None:
+            statement = statement.where(func.lower(column) == func.lower(value))
+    for column, value, lower in ((Tour.price, filters.min_price, True), (Tour.price, filters.max_price, False), (Tour.duration_days, filters.min_duration, True), (Tour.duration_days, filters.max_duration, False), (Tour.start_date, filters.start_date_from, True), (Tour.start_date, filters.start_date_to, False), (Tour.rating, filters.min_rating, True), (Tour.available_seats, filters.min_available_seats, True)):
+        if value is not None:
+            statement = statement.where(column >= value if lower else column <= value)
+    ordering = {"relevance": rank.desc(), "price_asc": Tour.price.asc(), "price_desc": Tour.price.desc(), "rating_desc": Tour.rating.desc(), "duration_asc": Tour.duration_days.asc(), "duration_desc": Tour.duration_days.desc(), "start_date_asc": Tour.start_date.asc(), "start_date_desc": Tour.start_date.desc()}
+    return statement.order_by(ordering[filters.sort], Tour.id.asc()).limit(bindparam("result_limit", type_=Integer()))
 
 
-def search_tours(db: Session, query: str, limit: int) -> list[TourSearchItem]:
+def search_tours(db: Session, query: str, limit: int, filters: SearchFilters | None = None) -> list[TourSearchItem]:
     if not 1 <= limit <= 100 or not query.strip() or len(query) > 200 or '\x00' in query:
         raise ValueError('Invalid search parameters')
-    rows = db.execute(build_search_statement(), {'search_text': query, 'result_limit': limit}).mappings()
+    rows = db.execute(build_search_statement(filters), {'search_text': query, 'result_limit': limit}).mappings()
     return [TourSearchItem.model_validate(dict(row)) for row in rows]
