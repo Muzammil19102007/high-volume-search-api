@@ -1,0 +1,34 @@
+BEGIN
+                                                                        QUERY PLAN                                                                         
+-----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1173.54..1173.59 rows=20 width=145) (actual time=14.730..14.737 rows=20.00 loops=1)
+   Buffers: shared hit=1192
+   ->  Sort  (cost=1173.54..1173.93 rows=158 width=145) (actual time=14.729..14.732 rows=20.00 loops=1)
+         Sort Key: (ts_rank_cd(t.search_vector, '''beach'' & ''goa'''::tsquery)) DESC, t.id
+         Sort Method: top-N heapsort  Memory: 34kB
+         Buffers: shared hit=1192
+         ->  Hash Join  (cost=456.85..1169.33 rows=158 width=145) (actual time=2.710..13.795 rows=875.00 loops=1)
+               Hash Cond: (t.destination_id = d.id)
+               Buffers: shared hit=1186
+               ->  Bitmap Heap Scan on tours t  (cost=451.48..1163.14 rows=158 width=931) (actual time=2.459..9.044 rows=875.00 loops=1)
+                     Recheck Cond: (search_vector @@ '''beach'' & ''goa'''::tsquery)
+                     Filter: (is_active IS TRUE)
+                     Rows Removed by Filter: 201
+                     Heap Blocks: exact=1065
+                     Buffers: shared hit=1184
+                     ->  Bitmap Index Scan on ix_tours_search_vector  (cost=0.00..451.44 rows=190 width=0) (actual time=2.248..2.248 rows=1076.00 loops=1)
+                           Index Cond: (search_vector @@ '''beach'' & ''goa'''::tsquery)
+                           Index Searches: 1
+                           Buffers: shared hit=119
+               ->  Hash  (cost=3.50..3.50 rows=150 width=25) (actual time=0.140..0.141 rows=150.00 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 18kB
+                     Buffers: shared hit=2
+                     ->  Seq Scan on destinations d  (cost=0.00..3.50 rows=150 width=25) (actual time=0.036..0.072 rows=150.00 loops=1)
+                           Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=444
+ Planning Time: 9.388 ms
+ Execution Time: 14.992 ms
+(28 rows)
+
+ROLLBACK

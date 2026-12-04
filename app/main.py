@@ -5,7 +5,7 @@ from fastapi import FastAPI
 
 from app.config import get_settings
 from app.database import engine
-from app.routers import auth, health
+from app.routers import auth, health, tours
 from app.utils.exceptions import register_exception_handlers
 
 settings = get_settings()
@@ -37,3 +37,5 @@ register_exception_handlers(app)
 
 app.include_router(health.router)
 app.include_router(auth.router)
+
+app.include_router(tours.router)
