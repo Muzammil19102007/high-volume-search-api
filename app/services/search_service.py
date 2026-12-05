@@ -2,18 +2,24 @@
 from sqlalchemy import bindparam, func, literal_column, select, String, Integer, or_, and_, cast
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import REAL
-from app.models import Tour, Destination
+from app.models import Tour, Destination, TourSearch
 from app.schemas.search import TourSearchItem, SearchFilters
 
 
 def build_search_statement(filters: SearchFilters | None = None, after=None):
     filters = filters or SearchFilters()
     query = func.websearch_to_tsquery(literal_column("'english'::regconfig"), bindparam('search_text', type_=String()))
-    rank = func.ts_rank_cd(Tour.search_vector, query).label('relevance')
+    compact = filters.sort == 'relevance' and not any(
+        value is not None for key, value in filters.model_dump().items() if key != 'sort'
+    )
+    source = TourSearch if compact else Tour
+    rank = func.ts_rank_cd(source.search_vector, query).label('relevance')
     # Filter and rank narrow candidate rows before fetching page details.
-    statement = select(Tour.id.label('tour_id'), rank).where(
-        Tour.is_active.is_(True), func.numnode(query) > 0,
-        func.querytree(query) != 'T', Tour.search_vector.bool_op('@@')(query))
+    statement = select(source.id.label('tour_id'), rank).where(
+        func.numnode(query) > 0, func.querytree(query) != 'T',
+        source.search_vector.bool_op('@@')(query))
+    if not compact:
+        statement = statement.where(Tour.is_active.is_(True))
     destinations = select(Destination.id)
     for column, value in ((Destination.name, filters.destination), (Destination.country, filters.country)):
         if value is not None:
@@ -42,9 +48,9 @@ def build_search_statement(filters: SearchFilters | None = None, after=None):
         if filters.sort == 'relevance':
             value = cast(value, REAL)
         statement = statement.where(or_(column < value if descending else column > value,
-                                        and_(column == value, Tour.id > ident)))
+                                        and_(column == value, source.id > ident)))
     page = (statement.add_columns(column.label('sort_key'))
-            .order_by(column.desc() if descending else column.asc(), Tour.id.asc())
+            .order_by(column.desc() if descending else column.asc(), source.id.asc())
             .limit(bindparam("result_limit", type_=Integer()))
             .cte('search_page').prefix_with('MATERIALIZED'))
     return (select(Tour.id, Tour.tour_reference, Tour.title, Tour.category,
