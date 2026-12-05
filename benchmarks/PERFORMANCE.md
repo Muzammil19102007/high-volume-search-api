@@ -130,3 +130,24 @@ The common-keyword search occasionally exceeds 100 ms despite averaging signific
 These measurements represent local PostgreSQL query execution times rather than end-to-end API response times or production performance guarantees.
 
 All benchmark evidence has been retained for transparency and reproducibility.
+
+### Day 9 – Final API Load Testing
+
+The optimized search API was tested locally using authenticated HTTP requests against the 120,000-record dataset.
+
+| Metric | Single Worker | 10 Workers |
+|---|---:|---:|
+| Total requests | 500 | 500 |
+| Failed requests | 0 | 0 |
+| Average latency | 36.512 ms | 105.001 ms |
+| P95 latency | 77.594 ms | 157.985 ms |
+| Maximum latency | 240.072 ms | 380.449 ms |
+| Throughput | 27.36 req/s | 94.02 req/s |
+
+A total of 1,000 requests were completed without failures.
+
+Compared with Day 8, concurrent throughput improved by approximately 15.9%, while concurrent P95 latency decreased by approximately 25.3%.
+
+The results demonstrate improved local API performance and reliability under the tested workload. However, concurrent response times are not consistently below 100 ms, and these measurements do not constitute a production performance guarantee.
+
+Raw benchmark evidence: `benchmarks/day9_api_final.json`.
