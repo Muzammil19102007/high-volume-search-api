@@ -32,9 +32,18 @@ class SearchFilters(BaseModel):
 
     @model_validator(mode="after")
     def check_ranges(self):
-        for low, high in ((self.min_price, self.max_price), (self.min_duration, self.max_duration), (self.start_date_from, self.start_date_to)):
-            if low is not None and high is not None and low > high:
-                raise ValueError("Minimum must not exceed maximum")
+        if self.min_price is not None and self.max_price is not None:
+           if self.min_price > self.max_price:
+              raise ValueError("Minimum must not exceed maximum")
+
+        if self.min_duration is not None and self.max_duration is not None:
+           if self.min_duration > self.max_duration:
+              raise ValueError("Minimum must not exceed maximum")
+
+        if self.start_date_from is not None and self.start_date_to is not None:
+            if self.start_date_from > self.start_date_to:
+              raise ValueError("Minimum must not exceed maximum")
+
         return self
 
 

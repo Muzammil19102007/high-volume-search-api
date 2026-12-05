@@ -7,7 +7,7 @@ from app.schemas.search import TourSearchItem, SearchFilters
 
 
 def build_search_statement(filters: SearchFilters | None = None, after=None):
-    filters = filters or SearchFilters()
+    filters = filters or SearchFilters.model_validate({})
     query = func.websearch_to_tsquery(literal_column("'english'::regconfig"), bindparam('search_text', type_=String()))
     compact = filters.sort == 'relevance' and not any(
         value is not None for key, value in filters.model_dump().items() if key != 'sort'
