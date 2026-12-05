@@ -49,10 +49,14 @@ def build_search_statement(filters: SearchFilters | None = None, after=None):
             value = cast(value, REAL)
         statement = statement.where(or_(column < value if descending else column > value,
                                         and_(column == value, source.id > ident)))
-    page = (statement.add_columns(column.label('sort_key'))
+    if filters.sort != 'relevance':
+        statement = statement.add_columns(column.label('sort_key'))
+
+    page = (statement
             .order_by(column.desc() if descending else column.asc(), source.id.asc())
             .limit(bindparam("result_limit", type_=Integer()))
             .cte('search_page').prefix_with('MATERIALIZED'))
+    sort_key = page.c.relevance if filters.sort == 'relevance' else page.c.sort_key
     return (select(Tour.id, Tour.tour_reference, Tour.title, Tour.category,
                    Tour.destination_id, Destination.name.label('destination_name'),
                    Destination.country, Tour.price, Tour.currency, Tour.duration_days,
@@ -60,7 +64,7 @@ def build_search_statement(filters: SearchFilters | None = None, after=None):
                    page.c.relevance)
             .select_from(page).join(Tour, Tour.id == page.c.tour_id)
             .join(Destination, Tour.destination_id == Destination.id)
-            .order_by(page.c.sort_key.desc() if descending else page.c.sort_key.asc(), Tour.id.asc()))
+            .order_by(sort_key.desc() if descending else sort_key.asc(), Tour.id.asc()))
 
 
 
