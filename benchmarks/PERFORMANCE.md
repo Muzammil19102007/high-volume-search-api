@@ -94,3 +94,39 @@ None of these experiments consistently achieved the sub-100 ms target across all
 ### Remaining Limitation
 
 Broad keyword searches and maximum-page-size searches may exceed 100 ms. Further optimization is required to consistently satisfy the performance target.
+
+## Day 9 – Compact Search Optimization
+
+### Improvements Implemented
+
+- Introduced a compact search projection for active tours.
+- Added a dedicated PostgreSQL GIN index.
+- Implemented transactional synchronization through database triggers.
+- Removed duplicate relevance expressions.
+- Preserved existing filters, sorting and cursor pagination.
+
+### Final Stability Benchmark
+
+- Dataset: 120,000 tour records.
+- Benchmark scenarios: 14.
+- Executions per scenario: 20.
+- Total benchmark executions: 280.
+- Automated tests: 378 passed.
+- Scenarios averaging below 100 ms: 14/14.
+- Scenarios with every execution below 100 ms: 13/14.
+
+| Scenario | Average (ms) | Maximum (ms) |
+|---|---:|---:|
+| Common search | 65.556 | 111.486 |
+| Specific search | 6.001 | 11.120 |
+| Combined filters | 7.176 | 20.561 |
+| Maximum page size | 59.779 | 73.259 |
+| After page 50 | 20.684 | 25.443 |
+
+### Known Limitations
+
+The common-keyword search occasionally exceeds 100 ms despite averaging significantly below the target. Therefore, the strict sub-100 ms requirement is not consistently satisfied across every execution.
+
+These measurements represent local PostgreSQL query execution times rather than end-to-end API response times or production performance guarantees.
+
+All benchmark evidence has been retained for transparency and reproducibility.
